@@ -2,6 +2,15 @@
 
 A quick, no-Docker path to scrape job offers and browse them in a local web app.
 
+## Easiest: the Desktop shortcut
+
+After running `./setup.sh` once, just **double-click `Job Tracker.command` on your Desktop**. It
+starts the web app, opens it in your browser, and fetches fresh jobs automatically — then leaves
+the app running so you can keep browsing. (The first double-click runs setup for you if needed.)
+
+> macOS may ask once whether to allow Terminal to run it — click Open. To recreate the shortcut,
+> see [How the Desktop shortcut works](#how-the-desktop-shortcut-works).
+
 ## TL;DR
 
 ```bash
@@ -19,6 +28,7 @@ A quick, no-Docker path to scrape job offers and browse them in a local web app.
 | `./setup.sh` / `make setup` | Creates a `.venv`, installs the (cleaned) dependencies, initializes `database.db`. Re-runnable. |
 | `./scrape.sh` / `make scrape` | Runs every scraper listed in `config.json` and saves new offers to the database. |
 | `./serve.sh` / `make serve` | Starts the **application tracker** web UI (search, filter, move jobs through stages). |
+| `./launch.command` / `make launch` | One-shot: starts the app, opens the browser, and fetches fresh jobs. Same thing the Desktop shortcut runs. |
 | `make config` | Opens `config.json` in your default editor. |
 | `make reset` | Deletes `database.db` to start with an empty list. |
 | `make clean` | Removes `.venv` and `__pycache__`. |
@@ -59,6 +69,19 @@ brew install --cask google-chrome
 ```
 
 The matching ChromeDriver is downloaded automatically by `webdriver-manager`.
+
+## How the Desktop shortcut works
+
+`Job Tracker.command` on your Desktop is a tiny script that runs [`launch.command`](launch.command)
+in this repo (which is what `make launch` runs too). To (re)create it:
+
+```bash
+printf '#!/bin/bash\nexec "%s/launch.command"\n' "$PWD" > ~/Desktop/"Job Tracker.command"
+chmod +x ~/Desktop/"Job Tracker.command"
+```
+
+If you move this project folder, recreate the shortcut so its path stays correct. You can also give
+it a nicer icon: select it in Finder, ⌘I, then paste an image onto the icon in the top-left.
 
 ## Notes
 
