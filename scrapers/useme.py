@@ -57,7 +57,7 @@ class Useme(ScraperStrategy):
         if max_offer_duration_days and not self.check_date(job, max_offer_duration_days):
             return None
 
-        full_offer_url = f"https://useme.com{a_tag.get("href")}"
+        full_offer_url = f"https://useme.com{a_tag.get('href')}"
         return Offer(title=a_tag.text, url=full_offer_url)
 
     @staticmethod
