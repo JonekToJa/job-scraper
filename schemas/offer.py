@@ -36,6 +36,11 @@ class OfferOutput(BaseModel):
     check: bool = False
     created_at: datetime
     tag: Optional[str] = None
+    status: str = "new"
+    expired: bool = False
+    visited_at: Optional[datetime] = None
+    applied_at: Optional[datetime] = None
+    notes: Optional[str] = None
 
 
 class OfferListOutput(BaseModel):

@@ -1,9 +1,13 @@
-from typing import List, Optional
+from typing import List, Optional, Dict, Tuple
+from datetime import datetime
+
 from sqlalchemy.orm import Session
+from sqlalchemy import desc, func
+
 from models.offer import Offer as OfferModel
 from schemas.offer import Offer, OfferOutput, OfferListOutput
-from sqlalchemy import asc, desc, func
 from schemas.tag import TagOutput
+from enums.status import OfferStatus, ACTIVE_STATUSES, PURSUED_STATUSES
 
 
 class OfferRepository:
@@ -30,7 +34,9 @@ class OfferRepository:
             url=data.url,
             page=website,
             check=False,
-            tag=tag
+            tag=tag,
+            status=OfferStatus.NEW.value,
+            expired=False,
         )
         self.session.add(db_offer)
         self.session.commit()
@@ -38,93 +44,178 @@ class OfferRepository:
         return
 
     def offer_exists_by_url(self, url: str) -> bool:
-        """
-        Checks if an offer with the given URL already exists in the database.
-
-        Args:
-            url (str): The URL of the offer to check.
-
-        Returns:
-            bool: True if the offer exists, False otherwise.
-        """
+        """Checks if an offer with the given URL already exists in the database."""
         return self.session.query(OfferModel).filter(OfferModel.url == url).first() is not None
 
     def offer_exists_by_id(self, _id: int) -> bool:
-        """
-        Checks if an offer with the given ID exists in the database.
-
-        Args:
-            _id (int): The ID of the offer to check.
-
-        Returns:
-            bool: True if the offer exists, False otherwise.
-        """
+        """Checks if an offer with the given ID exists in the database."""
         return self.session.query(OfferModel).filter(OfferModel.id == _id).first() is not None
 
-    def change_check_status(self, _id: int, status: bool) -> bool:
-        """
-        Updates the "checked" status of an offer.
+    # ------------------------------------------------------------------ #
+    # Status / application tracking
+    # ------------------------------------------------------------------ #
+    def update_status(self, _id: int, status: str) -> bool:
+        """Move an offer to a new application stage, stamping timestamps."""
+        offer = self.session.query(OfferModel).filter(OfferModel.id == _id).first()
+        if offer is None:
+            return False
 
-        Args:
-            _id (int): The ID of the offer to update.
-            status (bool): The new checked status (True or False).
+        offer.status = status
+        now = datetime.utcnow()
+        if status == OfferStatus.VISITED.value and offer.visited_at is None:
+            offer.visited_at = now
+        if status == OfferStatus.APPLIED.value and offer.applied_at is None:
+            offer.applied_at = now
+        # Re-engaging an offer (or pursuing it) clears any expiry flag.
+        if status in PURSUED_STATUSES or status in ACTIVE_STATUSES:
+            offer.expired = False
 
-        Returns:
-            bool: Always True upon successful update.
-        """
-        db_offer = self.session.query(OfferModel).filter(OfferModel.id == _id).first()
-        db_offer.check = status
+        offer.check = status != OfferStatus.NEW.value
         self.session.commit()
-        self.session.refresh(db_offer)
         return True
 
+    def mark_visited(self, _id: int) -> bool:
+        """Record that the user opened the offer; promote NEW/INTERESTED to VISITED."""
+        offer = self.session.query(OfferModel).filter(OfferModel.id == _id).first()
+        if offer is None:
+            return False
+
+        if offer.visited_at is None:
+            offer.visited_at = datetime.utcnow()
+        if offer.status in (OfferStatus.NEW.value, OfferStatus.INTERESTED.value):
+            offer.status = OfferStatus.VISITED.value
+        offer.check = True
+        self.session.commit()
+        return True
+
+    def update_notes(self, _id: int, notes: str) -> bool:
+        offer = self.session.query(OfferModel).filter(OfferModel.id == _id).first()
+        if offer is None:
+            return False
+        offer.notes = notes
+        self.session.commit()
+        return True
+
+    def get_status_counts(self) -> Dict[str, int]:
+        """Counts per status (active only), an `expired` count, and `all` (active total)."""
+        rows = (
+            self.session.query(OfferModel.status, func.count(OfferModel.id))
+            .filter(OfferModel.expired.is_(False))
+            .group_by(OfferModel.status)
+            .all()
+        )
+        counts: Dict[str, int] = {status: 0 for status in OfferStatus.values()}
+        for status, count in rows:
+            counts[status] = count
+
+        expired_count = (
+            self.session.query(func.count(OfferModel.id))
+            .filter(OfferModel.expired.is_(True))
+            .scalar()
+        )
+        counts["expired"] = expired_count
+        # "all" = active board: everything not blacklisted and not expired.
+        counts["all"] = sum(
+            c for s, c in counts.items()
+            if s not in ("expired", "all", OfferStatus.BLACKLISTED.value)
+        )
+        return counts
+
+    # ------------------------------------------------------------------ #
+    # Liveness / expiry
+    # ------------------------------------------------------------------ #
+    def get_active_offers(self) -> List[Tuple[int, str]]:
+        """(id, url) for offers worth liveness-checking: active stage, not yet expired."""
+        rows = (
+            self.session.query(OfferModel.id, OfferModel.url)
+            .filter(OfferModel.status.in_(list(ACTIVE_STATUSES)))
+            .filter(OfferModel.expired.is_(False))
+            .all()
+        )
+        return [(r[0], r[1]) for r in rows]
+
+    def mark_expired(self, ids: List[int]) -> int:
+        if not ids:
+            return 0
+        now = datetime.utcnow()
+        updated = (
+            self.session.query(OfferModel)
+            .filter(OfferModel.id.in_(ids))
+            .update(
+                {OfferModel.expired: True, OfferModel.last_checked_at: now},
+                synchronize_session=False,
+            )
+        )
+        self.session.commit()
+        return updated
+
+    def touch_checked(self, ids: List[int]) -> None:
+        """Record that these offers were just liveness-checked (and found alive)."""
+        if not ids:
+            return
+        self.session.query(OfferModel).filter(OfferModel.id.in_(ids)).update(
+            {OfferModel.last_checked_at: datetime.utcnow()}, synchronize_session=False
+        )
+        self.session.commit()
+
+    # ------------------------------------------------------------------ #
+    # Reads
+    # ------------------------------------------------------------------ #
     def get_unique_tags(self) -> List[TagOutput]:
         unique_tags = self.session.query(OfferModel.tag).distinct().all()
-        return [TagOutput(name=tag[0]) for tag in unique_tags]
+        return [TagOutput(name=tag[0]) for tag in unique_tags if tag[0] is not None]
 
     def get_all(
             self,
             page: int = 1,
             page_limit: int = 50,
             query: str = None,
-            tag: Optional[str] = None
+            tag: Optional[str] = None,
+            status: Optional[str] = None,
     ) -> OfferListOutput:
         """
-        Retrieves a paginated list of offers with filtering and sorting options.
+        Paginated offers with filtering by title, tag and application status.
 
-        Args:
-            page (int, optional): The current page number (defaults to 1).
-            page_limit (int, optional): The number of offers per page (defaults to 50).
-            query (str, optional): A search string to filter offers by title.
-            sort_by (OfferSortEnum, optional): The sorting criteria for offers (defaults to newest).
-
-        Returns:
-            OfferListOutput: An object containing the list of offers, pagination information,
-                             and total number of offers.
+        Status semantics:
+          - a concrete stage (e.g. "applied")  -> just that stage, non-expired
+          - "expired"                          -> only expired offers
+          - "blacklisted"                      -> only blacklisted offers
+          - None / "all"                       -> the active board: everything
+            except blacklisted and expired
         """
-
-        total_offers_query = self.session.query(func.count(OfferModel.id))
-
         offers = self.session.query(OfferModel)
 
-        if query is not None:
-            offers = offers.filter(OfferModel.title.like(f'%{query}%'))
+        if query:
+            offers = offers.filter(OfferModel.title.ilike(f"%{query}%"))
 
         if tag is not None and tag != "all":
             offers = offers.filter(OfferModel.tag == tag)
 
+        if status == "expired":
+            offers = offers.filter(OfferModel.expired.is_(True))
+        elif status and status != "all":
+            offers = offers.filter(
+                OfferModel.status == status,
+                OfferModel.expired.is_(False),
+            )
+        else:  # active board
+            offers = offers.filter(
+                OfferModel.expired.is_(False),
+                OfferModel.status != OfferStatus.BLACKLISTED.value,
+            )
+
+        total_offers = offers.with_entities(func.count(OfferModel.id)).scalar()
+
         offers = offers.order_by(desc(OfferModel.created_at))
 
-        total_offers = total_offers_query.scalar()
-
-        total_pages = (total_offers + page_limit - 1) // page_limit
-        prev_page = max(page - 1, 1) if page > 1 else None
-        next_page = min(page + 1, total_pages) if page < total_pages else None
+        total_pages = (total_offers + page_limit - 1) // page_limit if total_offers else 0
+        prev_page = page - 1 if page > 1 else None
+        next_page = page + 1 if page < total_pages else None
 
         offset = (page - 1) * page_limit if page > 0 else 0
-        offers = offers.offset(offset).limit(page_limit).all()
+        rows = offers.offset(offset).limit(page_limit).all()
 
-        offers_list = [OfferOutput(**offer.__dict__) for offer in offers]
+        offers_list = [OfferOutput(**offer.__dict__) for offer in rows]
 
         return OfferListOutput(
             offers=offers_list,

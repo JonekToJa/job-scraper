@@ -7,8 +7,6 @@ if export_type != "db":
     raise Exception("Export type not supported, set export_type to 'db' in config.json to run server")
 
 from fastapi import FastAPI, Request, Depends, Query
-from config.database import engine
-from models.offer import Offer
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse
@@ -16,10 +14,12 @@ from sqlalchemy.orm import Session
 from service.offer_service import OfferService
 from config.database import get_db
 from typing import Optional
-from schemas.offer_status import OfferStatusUpdate
+from utils.ensure_schema import init_db
+from schemas.offer_status import OfferStatusUpdate, OfferVisitUpdate, OfferNotesUpdate
+from enums.status import STATUS_ORDER
 
 
-Offer.metadata.create_all(bind=engine)
+init_db()
 
 app = FastAPI(
     debug=True,  # Always set to True because this app works only in local mode
@@ -32,9 +32,20 @@ templates = Jinja2Templates(directory="templates")
 
 
 @app.post("/offer_status")
-def update_check_status(data: OfferStatusUpdate, session: Session = Depends(get_db)):
-    offer_service = OfferService(session)
-    return offer_service.change_check_status(data.offer_id, data.status)
+def update_offer_status(data: OfferStatusUpdate, session: Session = Depends(get_db)):
+    """Move an offer to a new application stage (incl. rejected / blacklisted)."""
+    return {"ok": OfferService(session).update_status(data.offer_id, data.status)}
+
+
+@app.post("/offer_visit")
+def mark_offer_visited(data: OfferVisitUpdate, session: Session = Depends(get_db)):
+    """Record that the user opened an offer's link (promotes New/Interested to Visited)."""
+    return {"ok": OfferService(session).mark_visited(data.offer_id)}
+
+
+@app.post("/offer_notes")
+def update_offer_notes(data: OfferNotesUpdate, session: Session = Depends(get_db)):
+    return {"ok": OfferService(session).update_notes(data.offer_id, data.notes)}
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -45,6 +56,7 @@ def get_all(
         page_limit: int = Query(50),
         query: Optional[str] = Query(None),
         tag: Optional[str] = Query(None),
+        status: Optional[str] = Query(None),
 ):
 
     offer_service = OfferService(session)
@@ -54,9 +66,11 @@ def get_all(
         page_limit=page_limit,
         query=query,
         tag=tag,
+        status=status,
     )
 
     tags = offer_service.get_unique_tags()
+    status_counts = offer_service.get_status_counts()
 
     return templates.TemplateResponse(
         request=request,
@@ -64,6 +78,11 @@ def get_all(
         context={
             "offers": offers,
             "tags": tags,
+            "statuses": STATUS_ORDER,
+            "status_counts": status_counts,
+            "current_status": status or "all",
+            "current_tag": tag or "all",
+            "current_query": query or "",
         }
     )
 

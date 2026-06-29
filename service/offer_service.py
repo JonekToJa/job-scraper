@@ -1,14 +1,12 @@
-from typing import Optional, List
+from typing import Optional, List, Dict, Tuple
 
 from sqlalchemy.orm import Session
-
-from enums.sort_by import OfferSortEnum
-from repository.offer_repository import OfferRepository
-from schemas.offer import Offer, OfferListOutput
-
 from fastapi import HTTPException
 
+from repository.offer_repository import OfferRepository
+from schemas.offer import Offer, OfferListOutput
 from schemas.tag import TagOutput
+from enums.status import OfferStatus
 
 
 class OfferService:
@@ -22,16 +20,7 @@ class OfferService:
         self.repository = OfferRepository(session)
 
     def create(self, data: Offer, website: str, tag: Optional[str]) -> None:
-        """
-        Creates a new offer in the database, checking for duplicates first.
-
-        Args:
-            data (Offer): The offer data to be saved.
-            website (str): The website where the offer was found.
-
-        Returns:
-            None
-        """
+        """Creates a new offer in the database, checking for duplicates first."""
         if self.repository.offer_exists_by_url(data.url):
             print(data.url)
             print("Offer exists in database")
@@ -47,50 +36,43 @@ class OfferService:
             page_limit: int = 50,
             query: str = None,
             tag: Optional[str] = None,
+            status: Optional[str] = None,
     ) -> OfferListOutput:
-        """
-        Retrieves a paginated list of offers with filtering and sorting options using the OfferRepository.
+        """Retrieves a paginated, filtered list of offers."""
+        return self.repository.get_all(page, page_limit, query, tag, status)
 
-        Args:
-            page (int, optional): The current page number (defaults to 1).
-            page_limit (int, optional): The number of offers per page (defaults to 50).
-            query (str, optional): A search string to filter offers by title.
-            sort_by (OfferSortEnum, optional): The sorting criteria for offers (defaults to newest).
-
-        Returns:
-            OfferListOutput: An object containing the list of offers, pagination information,
-                             and total number of offers.
-        """
-        return self.repository.get_all(
-            page,
-            page_limit,
-            query,
-            tag
-        )
-
-    def change_check_status(self, _id: int, status: bool) -> bool:
-        """
-        Updates the "checked" status of an offer, raising an exception if the offer is not found.
-
-        Args:
-            _id (int): The ID of the offer to update.
-            status (bool): The new checked status (True or False).
-
-        Returns:
-            bool: True upon successful update, raises HTTPException otherwise.
-        """
-        if not self.repository.offer_exists_by_id(_id):
+    def update_status(self, _id: int, status: str) -> bool:
+        """Move an offer to a new application stage (validates the stage)."""
+        if status not in OfferStatus.values():
+            raise HTTPException(status_code=400, detail=f"Invalid status: {status}")
+        if not self.repository.update_status(_id, status):
             raise HTTPException(status_code=404, detail="Offer not found")
+        return True
 
-        return self.repository.change_check_status(_id, status)
+    def mark_visited(self, _id: int) -> bool:
+        if not self.repository.mark_visited(_id):
+            raise HTTPException(status_code=404, detail="Offer not found")
+        return True
+
+    def update_notes(self, _id: int, notes: str) -> bool:
+        if not self.repository.update_notes(_id, notes or ""):
+            raise HTTPException(status_code=404, detail="Offer not found")
+        return True
 
     def get_unique_tags(self) -> List[TagOutput]:
-        """
-        Retrieves a list of unique tags from the OfferRepository.
-
-        Returns:
-            List[str]: A list of unique tags.
-        """
+        """Retrieves a list of unique tags."""
         return self.repository.get_unique_tags()
 
+    def get_status_counts(self) -> Dict[str, int]:
+        """Per-status counts used to render the tracker tabs."""
+        return self.repository.get_status_counts()
 
+    # --- liveness helpers (used by the scrape-time expiry refresh) ---
+    def get_active_offers(self) -> List[Tuple[int, str]]:
+        return self.repository.get_active_offers()
+
+    def mark_expired(self, ids: List[int]) -> int:
+        return self.repository.mark_expired(ids)
+
+    def touch_checked(self, ids: List[int]) -> None:
+        self.repository.touch_checked(ids)

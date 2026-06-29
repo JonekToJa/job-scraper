@@ -32,6 +32,12 @@ def run_all_scraper(
     """
     urls_to_skip = get_urls_to_skip()
 
+    # Before fetching anything new, refresh already-stored jobs: any active
+    # listing that has gone offline is marked expired and drops off the board.
+    if export_type == "db":
+        from utils.liveness import refresh_expired
+        refresh_expired()
+
     if not websites:
         print("No websites to scrape")
         return
