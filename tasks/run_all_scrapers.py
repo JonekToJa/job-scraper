@@ -55,7 +55,13 @@ def run_all_scraper(
             print("Invalid URL or website is not supported")
             continue
 
-        scraped_offers = Scraper(scraper_class).scrape(url, max_offer_duration_days)
+        # Don't let one site (e.g. a Selenium scraper when Chrome is missing,
+        # or a network/parse error) abort the whole run.
+        try:
+            scraped_offers = Scraper(scraper_class).scrape(url, max_offer_duration_days)
+        except Exception as e:
+            print(f"Scraper failed for {url}: {e}")
+            continue
         for offer in scraped_offers:
             if offer.url in urls_to_skip:
                 print("Offer skipped")
