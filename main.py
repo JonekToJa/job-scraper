@@ -1,8 +1,7 @@
 import os
 
-from config.database import engine
-from models.offer import Offer
 from tasks.run_all_scrapers import run_all_scraper
+from utils.ensure_schema import init_db
 from utils.get_config import get_config
 
 if not os.path.exists("urls_to_skip.txt"):
@@ -20,8 +19,8 @@ keywords_to_pass = config["keywords_to_pass"]
 export_type = config["export_type"]
 
 if export_type == "db":
-    # Create the Offer table if it doesn't exist
-    Offer.metadata.create_all(bind=engine)
+    # Create the offers table if needed and upgrade its schema in place.
+    init_db()
 
 
 def main() -> None:

@@ -1,14 +1,23 @@
+from typing import Optional
+
 from pydantic import BaseModel
 
 
 class OfferStatusUpdate(BaseModel):
-    """
-    Represents data required to update the status of an offer.
-
-    Attributes:
-        offer_id (int): The unique identifier of the offer to be updated.
-        status (bool): The new status of the offer. True indicates the offer is checked, False indicates unchecked.
-    """
+    """Move an offer to a new application stage (see enums.status.OfferStatus)."""
 
     offer_id: int
-    status: bool
+    status: str
+
+
+class OfferVisitUpdate(BaseModel):
+    """Mark that the user opened an offer's link."""
+
+    offer_id: int
+
+
+class OfferNotesUpdate(BaseModel):
+    """Save free-text notes against an offer."""
+
+    offer_id: int
+    notes: Optional[str] = ""

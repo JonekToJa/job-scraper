@@ -2,82 +2,105 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Job scraper</title>
-    <link href="{{ url_for('static', path='/get_all.css')}}" rel="stylesheet">
-    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
-    <script src="{{ url_for('static', path='/update_status.js')}}"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Job Application Tracker</title>
+    <link href="{{ url_for('static', path='/get_all.css') }}" rel="stylesheet">
+    <script defer src="{{ url_for('static', path='/update_status.js') }}"></script>
 </head>
-<body>
+<body data-current-status="{{ current_status }}">
 
-    <form method="get" action="/">
-        <input type="text" name="query" placeholder="Search...">
+    <header class="topbar">
+        <h1>Job Application Tracker</h1>
+        <p class="hint">Click a job title to open it &mdash; it's marked <em>Visited</em>, and when you come back you'll be asked if you applied.</p>
+    </header>
+
+    <!-- Status tabs -->
+    <nav class="tabs">
+        <a class="tab {% if current_status == 'all' %}active{% endif %}"
+           href="/?status=all&tag={{ current_tag }}&query={{ current_query }}">
+            All <span class="count">{{ status_counts['all'] }}</span>
+        </a>
+        {% for s in statuses %}
+        <a class="tab status-{{ s }} {% if current_status == s %}active{% endif %}"
+           href="/?status={{ s }}&tag={{ current_tag }}&query={{ current_query }}">
+            {{ s|capitalize }} <span class="count">{{ status_counts[s] }}</span>
+        </a>
+        {% endfor %}
+        <a class="tab status-expired {% if current_status == 'expired' %}active{% endif %}"
+           href="/?status=expired&tag={{ current_tag }}&query={{ current_query }}">
+            Expired <span class="count">{{ status_counts['expired'] }}</span>
+        </a>
+    </nav>
+
+    <!-- Search + tag filter -->
+    <form class="filters" method="get" action="/">
+        <input type="hidden" name="status" value="{{ current_status }}">
+        <input type="text" name="query" placeholder="Search title…" value="{{ current_query }}">
         <select name="tag">
-            <option value="all">All</option>
-            {% if tags %}
-                {% for tag in tags %}
-                    <option value="{{tag.name}}">{{tag.name}}</option>
-                {% endfor %}
-            {% endif %}
+            <option value="all">All tags</option>
+            {% for tag in tags %}
+            <option value="{{ tag.name }}" {% if current_tag == tag.name %}selected{% endif %}>{{ tag.name }}</option>
+            {% endfor %}
         </select>
-        <button type="submit">Apply Filters</button>
+        <button type="submit">Filter</button>
+        <a class="clear" href="/?status={{ current_status }}">Clear</a>
     </form>
 
-<div class="pagination">
-  {% if offers.prev_page %}
-    <a href="?page={{ offers.prev_page }}&query={{ request.query_params.query }}&tag={{request.query_params.tag}}">Previous</a>
-  {% else %}
-    <a aria-current="page" href="?page={{ offers.prev_page }}&query={{ request.query_params.query }}&tag={{request.query_params.tag}}">Previous</a>
-  {% endif %}
-  {% if offers.next_page %}
-    <a href="?page={{ offers.next_page }}&query={{ request.query_params.query }}&tag={{request.query_params.tag}}">Next</a>
-  {% else %}
-    <a aria-current="page" href="?page={{ offers.next_page }}&query={{ request.query_params.query }}&tag={{request.query_params.tag}}">Next</a>
-  {% endif %}
-</div>
+    <table id="data">
+        <thead>
+            <tr>
+                <th class="col-title">Title</th>
+                <th>Site</th>
+                <th>Tag</th>
+                <th class="col-status">Status</th>
+                <th class="col-notes">Notes</th>
+                <th>Added</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for offer in offers.offers %}
+            <tr data-id="{{ offer.id }}" class="{% if offer.expired %}expired{% endif %}">
+                <td class="col-title">
+                    <a href="{{ offer.url }}" target="_blank" rel="noopener"
+                       class="offer-link" data-id="{{ offer.id }}" data-title="{{ offer.title.strip()|e }}">
+                        {{ offer.title.strip() }}
+                    </a>
+                    {% if offer.expired %}<span class="badge badge-expired">expired</span>{% endif %}
+                </td>
+                <td>{{ offer.page }}</td>
+                <td>{{ offer.tag if offer.tag else '' }}</td>
+                <td class="col-status">
+                    <select class="status-select status-{{ offer.status }}" data-id="{{ offer.id }}">
+                        {% for s in statuses %}
+                        <option value="{{ s }}" {% if offer.status == s %}selected{% endif %}>{{ s|capitalize }}</option>
+                        {% endfor %}
+                    </select>
+                </td>
+                <td class="col-notes">
+                    <input class="notes-input" data-id="{{ offer.id }}"
+                           value="{{ offer.notes if offer.notes else '' }}" placeholder="add a note…">
+                </td>
+                <td class="date">{{ offer.created_at.strftime('%Y-%m-%d') if offer.created_at else '' }}</td>
+                <td>
+                    <button class="blacklist-btn" data-id="{{ offer.id }}"
+                            title="Blacklist — hide and never fetch again">🚫</button>
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="7" class="empty">No offers here yet. Run <code>make scrape</code> to collect some.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
 
-
-
-<table id="data" class="table table-striped">
-    <thead>
-        <tr>
-            <th>
-                <input type="checkbox" id="checkAll"><label for="checkAll"> Check all </label>
-            </th>
-            <th>Title</th>
-            <th>Website</th>
-            <th>Tag</th>
-            <th>Created at</th>
-        </tr>
-    </thead>
-    <tbody>
-        {% for offer in offers.offers %}
-        <tr>
-            <td>
-                <input type="checkbox" class="offer-checkbox" value="{{offer.check}}" data-id="{{offer.id}}" {% if offer.check %}checked{% endif %}/>
-                {{offer.check}}
-            </td>
-            <td><a href="{{offer.url}}">{{ offer.title }}</a></td>
-            <td>{{ offer.page }}</td>
-            <td>{{ offer.tag }}</td>
-            <td>{{ offer.created_at }}</td>
-        </tr>
-        {% endfor %}
-    </tbody>
-</table>
-
-
-<div class="pagination">
-  {% if offers.prev_page %}
-    <a href="?page={{ offers.prev_page }}&query={{ request.query_params.query }}&tag={{request.query_params.tag}}">Previous</a>
-  {% else %}
-    <a aria-current="page" href="?page={{ offers.prev_page }}&query={{ request.query_params.query }}&tag={{request.query_params.tag}}">Previous</a>
-  {% endif %}
-  {% if offers.next_page %}
-    <a href="?page={{ offers.next_page }}&query={{ request.query_params.query }}&tag={{request.query_params.tag}}">Next</a>
-  {% else %}
-    <a aria-current="page" href="?page={{ offers.next_page }}&query={{ request.query_params.query }}&tag={{request.query_params.tag}}">Next</a>
-  {% endif %}
-</div>
+    <div class="pagination">
+        {% if offers.prev_page %}
+        <a href="?status={{ current_status }}&tag={{ current_tag }}&query={{ current_query }}&page={{ offers.prev_page }}">‹ Previous</a>
+        {% endif %}
+        {% if offers.next_page %}
+        <a href="?status={{ current_status }}&tag={{ current_tag }}&query={{ current_query }}&page={{ offers.next_page }}">Next ›</a>
+        {% endif %}
+    </div>
 
 </body>
 </html>

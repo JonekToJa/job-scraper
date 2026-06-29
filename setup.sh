@@ -35,8 +35,8 @@ echo "==> Installing dependencies (this can take a minute)"
 # --- Database ---
 # The app creates its table from SQLAlchemy metadata on startup (the upstream
 # alembic "initial" migration is empty), so we initialize the same way here.
-echo "==> Initializing SQLite database (database.db)"
-./.venv/bin/python -c "from config.database import engine; from models.offer import Offer; Offer.metadata.create_all(bind=engine); print('   table ready')"
+echo "==> Initializing / upgrading SQLite database (database.db)"
+./.venv/bin/python -c "from utils.ensure_schema import init_db; init_db(); print('   table ready')"
 
 cat <<'EOF'
 
