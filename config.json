@@ -1,8 +1,36 @@
 {
   "url": "",
-  "max_offer_duration_days": 3,
-  "keywords_to_pass": ["programista", "developer", "deweloper"],
   "export_type": "db",
+  "max_offer_duration_days": 3,
+  "api_max_age_days": 14,
+  "location": "Poznań",
+  "include_remote": true,
+  "country": "Poland",
+  "use_legacy_scrapers": false,
+  "keywords_to_pass": ["programista", "developer", "deweloper"],
+  "adzuna_app_id": "",
+  "adzuna_app_key": "",
+  "jooble_api_key": "",
+  "api_searches": [
+    {
+      "tag": "PM",
+      "query": "product manager",
+      "muse_category": "Product Management",
+      "keywords": ["product manager", "product owner", "product lead", "produkt", "product"]
+    },
+    {
+      "tag": "UX",
+      "query": "ux designer",
+      "muse_category": "Design and UX",
+      "keywords": ["ux", "ui", "product designer", "projektant", "designer"]
+    },
+    {
+      "tag": "CC",
+      "query": "obsługa klienta",
+      "muse_category": "Customer Service",
+      "keywords": ["customer", "obsługa klienta", "client", "support", "specjalista ds"]
+    }
+  ],
   "websites": [
     {
       "url": "https://www.pracuj.pl/praca/poznan;wp/ostatnich%203%20dni;p,3?rd=30",
@@ -23,14 +51,6 @@
     {
       "url": "https://pl.indeed.com/jobs?q=obs%C5%82uga+klienta&sort=date&fromage=3",
       "tag": "CC"
-    },
-    {
-      "url": "https://pl.jooble.org/SearchResult?ukw=product%20manager&rgns=Pozna%C5%84&date=3&p=10000",
-      "tag": "PM"
-    },
-    {
-      "url": "https://pl.jooble.org/SearchResult?ukw=praca%20zdalna%20obs%C5%82uga%20klienta&date=3&p=10000",
-      "tag": "Remote"
     }
   ]
 }
